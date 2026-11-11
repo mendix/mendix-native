@@ -76,13 +76,23 @@ public class SessionCookieStore {
     ) throws {
         guard let parsed = URL(string: url),
               let scheme = parsed.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = parsed.host?.lowercased(), !host.isEmpty else {
+              let host = parsed.host?.lowercased(), !host.isEmpty,
+              let components = URLComponents(url: parsed, resolvingAgainstBaseURL: false) else {
             throw cookieError("Expected an absolute HTTP(S) URL", code: -1)
         }
+        let requestPath = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
         func matches(_ cookie: HTTPCookie) -> Bool {
             let domain = cookie.domain.lowercased()
             let normalized = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
-            return host == normalized || (domain.hasPrefix(".") && host.hasSuffix("." + normalized))
+            let domainMatches = host == normalized || (domain.hasPrefix(".") && host.hasSuffix("." + normalized))
+            let path = cookie.path
+            // RFC 6265 path-match: prefixes must end at a slash boundary, without decoding %2F.
+            let pathMatches = requestPath == path || (
+                requestPath.hasPrefix(path) && (
+                    path.hasSuffix("/") || requestPath.dropFirst(path.count).hasPrefix("/")
+                )
+            )
+            return domainMatches && pathMatches
         }
 
         let query = [kSecClass: kSecClassGenericPassword, kSecAttrAccount: key] as CFDictionary

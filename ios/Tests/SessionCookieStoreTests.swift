@@ -203,9 +203,11 @@ final class SessionCookieStoreTests: XCTestCase {
         XCTAssertTrue(removed)
     }
 
-    private func scopedCookie(_ name: String, domain: String, persistent: Bool = false) throws -> HTTPCookie {
+    private func scopedCookie(
+        _ name: String, domain: String, path: String = "/", persistent: Bool = false
+    ) throws -> HTTPCookie {
         var properties: [HTTPCookiePropertyKey: Any] = [
-            .name: name, .value: "test", .domain: domain, .path: "/another-path", .secure: "TRUE"
+            .name: name, .value: "test", .domain: domain, .path: path, .secure: "TRUE"
         ]
         if persistent {
             properties[.expires] = Date().addingTimeInterval(3600)
@@ -316,6 +318,96 @@ final class SessionCookieStoreTests: XCTestCase {
             update: { _, _ in XCTFail("Unrelated archive must not be rewritten"); return errSecSuccess },
             remove: { _ in XCTFail("Unrelated archive must not be deleted"); return errSecSuccess }
         )
+    }
+
+    func testScopedClearMatchesProjectPathsInMemoryAndExistingArchive() throws {
+        let matching = try [
+            scopedCookie("root-auth", domain: "moo2540.invalid"),
+            scopedCookie("project", domain: "moo2540.invalid", path: "/project"),
+            scopedCookie("project-slash", domain: "moo2540.invalid", path: "/project/"),
+            scopedCookie("exact", domain: "moo2540.invalid", path: "/project/runtime"),
+            scopedCookie("domain-auth", domain: ".moo2540.invalid", path: "/project"),
+            scopedCookie("persistent-auth", domain: "moo2540.invalid", path: "/project", persistent: true)
+        ]
+        let unrelated = try [
+            scopedCookie("other-project", domain: "moo2540.invalid", path: "/other-project"),
+            scopedCookie("prefix-boundary", domain: "moo2540.invalid", path: "/project-run"),
+            scopedCookie("child", domain: "moo2540.invalid", path: "/project/runtime/child"),
+            scopedCookie("case-sensitive", domain: "moo2540.invalid", path: "/Project"),
+            scopedCookie("domain-other-project", domain: ".moo2540.invalid", path: "/other-project"),
+            scopedCookie("other-host", domain: "other.invalid", path: "/project"),
+            scopedCookie("persistent-other", domain: "moo2540.invalid", path: "/other-project", persistent: true)
+        ]
+        (matching + unrelated).forEach { HTTPCookieStorage.shared.setCookie($0) }
+        persistAndWait()
+        HTTPCookieStorage.shared.deleteCookie(unrelated[0])
+
+        try clearForUrlAndWait("https://moo2540.invalid:8443/project/runtime?path=/other-project#fragment")
+        XCTAssertEqual(
+            Set((HTTPCookieStorage.shared.cookies ?? []).map(\.name)),
+            Set(unrelated.dropFirst().map(\.name))
+        )
+        XCTAssertEqual(
+            Set(try XCTUnwrap(SessionCookieStore.get(key: storageKey)).cookies.map(\.name)),
+            Set(unrelated.filter { $0.expiresDate == nil }.map(\.name))
+        )
+    }
+
+    func testScopedClearUsesSlashBoundariesAndEncodedPaths() throws {
+        for requestPath in ["/project-two", "/project%2Fother/runtime", "/Project/runtime"] {
+            let original = try scopedCookie("project", domain: "moo2540.invalid", path: "/project")
+            HTTPCookieStorage.shared.setCookie(original)
+            persistAndWait()
+            try clearForUrlAndWait("https://moo2540.invalid" + requestPath)
+            XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).map(\.name), [original.name])
+            XCTAssertEqual(SessionCookieStore.get(key: storageKey)?.cookies.map(\.name), [original.name])
+            removeInMemoryCookies()
+            SessionCookieStore.clear()
+        }
+
+        let trailingSlash = try scopedCookie("trailing-slash", domain: "moo2540.invalid", path: "/project/")
+        HTTPCookieStorage.shared.setCookie(trailingSlash)
+        try clearForUrlAndWait("https://moo2540.invalid/project")
+        XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).map(\.name), [trailingSlash.name])
+        try clearForUrlAndWait("https://moo2540.invalid/project/")
+        XCTAssertTrue((HTTPCookieStorage.shared.cookies ?? []).isEmpty)
+
+        let encoded = try scopedCookie("encoded", domain: "moo2540.invalid", path: "/project%2Fother")
+        HTTPCookieStorage.shared.setCookie(encoded)
+        try clearForUrlAndWait("https://moo2540.invalid/project%2Fother/runtime")
+        XCTAssertTrue((HTTPCookieStorage.shared.cookies ?? []).isEmpty)
+    }
+
+    func testPendingPersistenceCannotResurrectScopedSessionOrPersistentCookies() throws {
+        let session = try scopedCookie("session", domain: "moo2540.invalid", path: "/project")
+        let auth = try scopedCookie("auth", domain: "moo2540.invalid", persistent: true)
+        let unrelated = try [
+            scopedCookie("other-session", domain: "moo2540.invalid", path: "/other-project"),
+            scopedCookie("other-auth", domain: "moo2540.invalid", path: "/other-project", persistent: true)
+        ]
+        ([session, auth] + unrelated).forEach { HTTPCookieStorage.shared.setCookie($0) }
+        let persisting = expectation(description: "First persistence is holding the queue")
+        let resume = DispatchSemaphore(value: 0)
+        SessionCookieStore.persist {
+            persisting.fulfill()
+            if resume.wait(timeout: .now() + 5) != .success {
+                XCTFail("Persistence queue was not released")
+            }
+        }
+        wait(for: [persisting], timeout: 5)
+        let cleared = expectation(description: "Clear completed before next persistence")
+        SessionCookieStore.clearForUrl("https://moo2540.invalid/project/runtime") { result in
+            if case .failure(let error) = result { XCTFail("\(error)") }
+            cleared.fulfill()
+        }
+        let persisted = expectation(description: "Next persistence completed")
+        SessionCookieStore.persist { persisted.fulfill() }
+        resume.signal()
+        wait(for: [cleared, persisted], timeout: 5, enforceOrder: true)
+        XCTAssertEqual(Set((HTTPCookieStorage.shared.cookies ?? []).map(\.name)), Set(unrelated.map(\.name)))
+        XCTAssertEqual(SessionCookieStore.get(key: storageKey)?.cookies.map(\.name), [unrelated[0].name])
+        SessionCookieStore.restore()
+        XCTAssertEqual(Set((HTTPCookieStorage.shared.cookies ?? []).map(\.name)), Set(unrelated.map(\.name)))
     }
 
     func testScopedClearRejectsReadAndDecodeFailuresWithoutMutation() throws {
