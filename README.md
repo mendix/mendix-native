@@ -146,7 +146,12 @@ and require login/resync.
 `NativeCookie.clearForUrl(url: string): Promise<void>` is an iOS-only recovery
 primitive. It accepts an absolute HTTP(S) URL and removes cookies for its exact
 host and matching parent cookie domains (leading-dot domains, with label-boundary
-matching), regardless of path, port, or expiry. It serializes with session-cookie
+matching) whose cookie path matches the URL's percent-encoded path. Paths are
+case-sensitive: they match exactly or as a prefix ending at a `/` boundary
+(RFC 6265 path-match). An empty URL path means `/`; query and fragment are ignored.
+Shared `/` authentication cookies match every project; `/other-project` cookies
+are preserved when clearing `/project/runtime`. Ports, expiry, and Secure flags
+do not limit recovery clearing. It serializes with session-cookie
 persistence and filters both the existing Keychain archive and
 `HTTPCookieStorage.shared`, including persistent authentication cookies. Unrelated
 domains and project cookies are preserved, including cookies only in the archive.
@@ -154,6 +159,15 @@ An absent archive is normal; inaccessible, invalid, or failed Keychain reads,
 updates, or deletes reject without clearing in-memory cookies. Rewritten archives
 keep the existing NSCoding format and device-only accessibility. Android explicitly
 rejects as unsupported and its storage policy is unchanged. `clearAll` is unchanged.
+
+Pending native persistence runs before the clear, and subsequent persistence
+reads the cleared shared cookie store; it cannot replay an earlier snapshot.
+The promise resolves after synchronous shared-store deletion. There is no public
+`HTTPCookieStorage` disk-flush acknowledgement, and this queue does not stop
+in-flight networking from writing fresh cookies. Quiesce requests and lifecycle
+restore during recovery; persistent-cookie kill/relaunch and device-restore checks
+remain integration gates. This API never opens or changes a database: the client
+must await success before replacing its main database and retain it on rejection.
 
 **MOO-2540 release gate:** rebuilt iOS and Android binaries with
 `nativeBinaryVersion` **33** and the client restored-database recovery must ship
@@ -171,7 +185,7 @@ attribute and legacy-migration checks. Rebuild before running
 `yarn example harness:ios:with:build`; these tests cannot run under ordinary Jest.
 
 The CocoaPods `KeychainTests` test spec includes native cookie lifecycle,
-scoped-clear domain isolation, archive preservation, failure propagation,
+scoped-clear domain/path isolation, archive preservation, failure propagation,
 queue ordering, migration-failure, and strict-read tests. Run `yarn example pod`
 to install its test target, then run that target's tests on an iOS simulator in Xcode. These
 tests use the test host's cookie store and Keychain accounts, not production
