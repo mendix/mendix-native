@@ -3,7 +3,7 @@ import Foundation
 @objcMembers
 public class MxConfiguration: NSObject {
     
-    public static let nativeBinaryVersion: Int = 41
+    public static let nativeBinaryVersion: Int = 42
     private static let defaultDatabaseName = "default"
     private static let defaultFilesDirectoryName = "files/default"
     

@@ -57,6 +57,98 @@ public class SessionCookieStore {
         clear(key: storageKey)
     }
 
+    static func clearForUrl(_ url: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        queue.async {
+            completion(Result {
+                try clearForUrl(url, key: storageKey, storage: .shared)
+            })
+        }
+    }
+
+    // Update the durable copy first: a failed Keychain operation must not look like a cleared session.
+    static func clearForUrl(
+        _ url: String,
+        key: String,
+        storage: HTTPCookieStorage,
+        copyMatching: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemCopyMatching,
+        update: (CFDictionary, CFDictionary) -> OSStatus = SecItemUpdate,
+        remove: (CFDictionary) -> OSStatus = SecItemDelete
+    ) throws {
+        guard let parsed = URL(string: url),
+              let scheme = parsed.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = parsed.host?.lowercased(), !host.isEmpty else {
+            throw cookieError("Expected an absolute HTTP(S) URL", code: -1)
+        }
+        func matches(_ cookie: HTTPCookie) -> Bool {
+            let domain = cookie.domain.lowercased()
+            let normalized = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
+            return host == normalized || (domain.hasPrefix(".") && host.hasSuffix("." + normalized))
+        }
+
+        let query = [kSecClass: kSecClassGenericPassword, kSecAttrAccount: key] as CFDictionary
+        let readQuery = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrAccount: key,
+            kSecReturnData: true,
+            kSecUseAuthenticationUI: kSecUseAuthenticationUIFail
+        ] as CFDictionary
+        var item: CFTypeRef?
+        let readStatus = copyMatching(readQuery, &item)
+        if readStatus == errSecSuccess {
+            guard let data = item as? Data else {
+                throw cookieError("Invalid session cookie archive data", code: -2)
+            }
+            let decoded = ObjCExceptionCatcher.catchException {
+                do {
+                    let unarchiver = try NSKeyedUnarchiver(forReadingFrom: data)
+                    // HTTPCookie implements NSCoding, not NSSecureCoding.
+                    unarchiver.requiresSecureCoding = false
+                    unarchiver.decodingFailurePolicy = .setErrorAndReturn
+                    let cookies = unarchiver.decodeObject(
+                        of: [NSArray.self, HTTPCookie.self],
+                        forKey: NSKeyedArchiveRootObjectKey
+                    )
+                    unarchiver.finishDecoding()
+                    return unarchiver.error == nil ? cookies : nil
+                } catch {
+                    return nil
+                }
+            }
+            guard let cookies = decoded as? [HTTPCookie] else {
+                throw cookieError("Invalid session cookie archive", code: -2)
+            }
+            let remaining = cookies.filter { !matches($0) }
+            if remaining.count != cookies.count {
+                if remaining.isEmpty {
+                    let status = remove(query)
+                    guard status == errSecSuccess || status == errSecItemNotFound else {
+                        throw cookieError("Failed to delete session cookie archive", code: Int(status))
+                    }
+                } else {
+                    let data = try NSKeyedArchiver.archivedData(withRootObject: remaining, requiringSecureCoding: false)
+                    let attributes = [
+                        kSecValueData: data,
+                        kSecAttrAccessible: KeychainHelper.accessibility
+                    ] as CFDictionary
+                    let status = update(query, attributes)
+                    guard status == errSecSuccess else {
+                        throw cookieError("Failed to update session cookie archive", code: Int(status))
+                    }
+                }
+            }
+        } else if readStatus != errSecItemNotFound {
+            throw cookieError("Failed to read session cookie archive", code: Int(readStatus))
+        }
+
+        for cookie in storage.cookies ?? [] where matches(cookie) {
+            storage.deleteCookie(cookie)
+        }
+    }
+
+    private static func cookieError(_ message: String, code: Int) -> NSError {
+        NSError(domain: "SessionCookieStore", code: code, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
     // MARK: - Private API
     private static func isSessionCookie(_ cookie: HTTPCookie) -> Bool {
         return cookie.expiresDate == nil

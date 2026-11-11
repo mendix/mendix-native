@@ -202,4 +202,192 @@ final class SessionCookieStoreTests: XCTestCase {
         ))
         XCTAssertTrue(removed)
     }
+
+    private func scopedCookie(_ name: String, domain: String, persistent: Bool = false) throws -> HTTPCookie {
+        var properties: [HTTPCookiePropertyKey: Any] = [
+            .name: name, .value: "test", .domain: domain, .path: "/another-path", .secure: "TRUE"
+        ]
+        if persistent {
+            properties[.expires] = Date().addingTimeInterval(3600)
+        }
+        return try XCTUnwrap(HTTPCookie(properties: properties))
+    }
+
+    private func clearForUrlAndWait(_ url: String) throws {
+        let completed = expectation(description: "Scoped cookie clearing completed")
+        var outcome: Result<Void, Error>?
+        SessionCookieStore.clearForUrl(url) { result in
+            outcome = result
+            completed.fulfill()
+        }
+        wait(for: [completed], timeout: 5)
+        try XCTUnwrap(outcome).get()
+    }
+
+    func testScopedClearPreservesUnrelatedDurableAndPersistentCookies() throws {
+        let matching = try [
+            scopedCookie("host", domain: "app.moo2540.invalid"),
+            scopedCookie("domain", domain: ".moo2540.invalid"),
+            scopedCookie("persistent", domain: "app.moo2540.invalid", persistent: true)
+        ]
+        let unrelated = try [
+            scopedCookie("project", domain: "other.moo2540.invalid"),
+            scopedCookie("boundary", domain: "notmoo2540.invalid"),
+            scopedCookie("child", domain: "child.app.moo2540.invalid"),
+            scopedCookie("other-persistent", domain: "other.invalid", persistent: true)
+        ]
+        (matching + unrelated).forEach { HTTPCookieStorage.shared.setCookie($0) }
+        persistAndWait()
+        // A cookie only in the archive must survive too, not just the current in-memory snapshot.
+        HTTPCookieStorage.shared.deleteCookie(unrelated[0])
+
+        try clearForUrlAndWait("https://APP.moo2540.invalid:8443/runtime")
+        XCTAssertEqual(
+            Set((HTTPCookieStorage.shared.cookies ?? []).map(\.name)),
+            Set(unrelated.dropFirst().map(\.name))
+        )
+        let archived = try XCTUnwrap(SessionCookieStore.get(key: storageKey))
+        XCTAssertEqual(Set(archived.cookies.map(\.name)), Set(unrelated.prefix(3).map(\.name)))
+        var attributes: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching([
+            kSecClass: kSecClassGenericPassword, kSecAttrAccount: storageKey, kSecReturnAttributes: true
+        ] as CFDictionary, &attributes), errSecSuccess)
+        XCTAssertEqual(
+            (attributes as? [String: Any])?[kSecAttrAccessible as String] as? String,
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+        )
+    }
+
+    func testScopedClearSerializesWithPersistenceAndRemovesLastDurableCookie() throws {
+        HTTPCookieStorage.shared.setCookie(try cookie())
+        // Queue persist, clear, persist without waiting between them.
+        SessionCookieStore.persist()
+        let cleared = expectation(description: "Queued clear completed")
+        SessionCookieStore.clearForUrl("https://moo2540.invalid") { result in
+            if case .failure(let error) = result { XCTFail("\(error)") }
+            cleared.fulfill()
+        }
+        persistAndWait()
+        wait(for: [cleared], timeout: 5)
+        XCTAssertNil(SessionCookieStore.get(key: storageKey))
+        XCTAssertTrue((HTTPCookieStorage.shared.cookies ?? []).isEmpty)
+    }
+
+    func testScopedClearAcceptsAbsentArchiveAndDeletesPersistentCookies() throws {
+        HTTPCookieStorage.shared.setCookie(try scopedCookie(
+            "persistent", domain: "moo2540.invalid", persistent: true
+        ))
+        try clearForUrlAndWait("https://moo2540.invalid")
+        XCTAssertTrue((HTTPCookieStorage.shared.cookies ?? []).isEmpty)
+        try clearForUrlAndWait("https://moo2540.invalid")
+    }
+
+    func testScopedClearDomainBoundariesAndHostOnlyCookies() throws {
+        let parent = try scopedCookie("parent", domain: ".moo2540.invalid")
+        let hostOnly = try scopedCookie("host-only", domain: "moo2540.invalid")
+        [parent, hostOnly].forEach { HTTPCookieStorage.shared.setCookie($0) }
+        persistAndWait()
+
+        try clearForUrlAndWait("https://notmoo2540.invalid")
+        XCTAssertEqual(Set((HTTPCookieStorage.shared.cookies ?? []).map(\.name)), Set([parent.name, hostOnly.name]))
+        try clearForUrlAndWait("https://child.moo2540.invalid")
+        XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).map(\.name), [hostOnly.name])
+        XCTAssertEqual(SessionCookieStore.get(key: storageKey)?.cookies.map(\.name), [hostOnly.name])
+
+        HTTPCookieStorage.shared.setCookie(parent)
+        persistAndWait()
+        try clearForUrlAndWait("https://moo2540.invalid")
+        XCTAssertTrue((HTTPCookieStorage.shared.cookies ?? []).isEmpty)
+        XCTAssertNil(SessionCookieStore.get(key: storageKey))
+    }
+
+    func testScopedClearDoesNotRewriteUnrelatedArchive() throws {
+        let data = try NSKeyedArchiver.archivedData(withRootObject: [cookie()], requiringSecureCoding: false)
+        try SessionCookieStore.clearForUrl(
+            "https://other.invalid", key: storageKey, storage: .shared,
+            copyMatching: { query, output in
+                XCTAssertEqual(
+                    (query as NSDictionary)[kSecUseAuthenticationUI] as? String,
+                    kSecUseAuthenticationUIFail as String
+                )
+                output?.pointee = data as CFData
+                return errSecSuccess
+            },
+            update: { _, _ in XCTFail("Unrelated archive must not be rewritten"); return errSecSuccess },
+            remove: { _ in XCTFail("Unrelated archive must not be deleted"); return errSecSuccess }
+        )
+    }
+
+    func testScopedClearRejectsReadAndDecodeFailuresWithoutMutation() throws {
+        let original = try cookie()
+        HTTPCookieStorage.shared.setCookie(original)
+        let invalidArchives: [Data] = [
+            Data([0, 1, 2]),
+            try NSKeyedArchiver.archivedData(withRootObject: ["not a cookie"], requiringSecureCoding: false)
+        ]
+        for status in [errSecInteractionNotAllowed, errSecAuthFailed, errSecDecode] {
+            XCTAssertThrowsError(try SessionCookieStore.clearForUrl(
+                "https://moo2540.invalid", key: storageKey, storage: .shared,
+                copyMatching: { _, _ in status },
+                update: { _, _ in XCTFail("Must not update on read failure"); return errSecSuccess },
+                remove: { _ in XCTFail("Must not delete on read failure"); return errSecSuccess }
+            )) { XCTAssertEqual(($0 as NSError).code, Int(status)) }
+        }
+        for data in invalidArchives {
+            XCTAssertThrowsError(try SessionCookieStore.clearForUrl(
+                "https://moo2540.invalid", key: storageKey, storage: .shared,
+                copyMatching: { _, output in output?.pointee = data as CFData; return errSecSuccess },
+                update: { _, _ in XCTFail("Must not update invalid archive"); return errSecSuccess },
+                remove: { _ in XCTFail("Must not delete invalid archive"); return errSecSuccess }
+            ))
+        }
+        XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).map(\.name), [original.name])
+    }
+
+    func testScopedClearRejectsUpdateAndDeleteFailuresWithoutClearingMemory() throws {
+        let original = try cookie()
+        let unrelated = try scopedCookie("other", domain: "other.invalid")
+        HTTPCookieStorage.shared.setCookie(original)
+        for cookies in [[original], [original, unrelated]] {
+            let data = try NSKeyedArchiver.archivedData(withRootObject: cookies, requiringSecureCoding: false)
+            XCTAssertThrowsError(try SessionCookieStore.clearForUrl(
+                "https://moo2540.invalid", key: storageKey, storage: .shared,
+                copyMatching: { _, output in output?.pointee = data as CFData; return errSecSuccess },
+                update: { _, _ in errSecInteractionNotAllowed },
+                remove: { _ in errSecInteractionNotAllowed }
+            )) { XCTAssertEqual(($0 as NSError).code, Int(errSecInteractionNotAllowed)) }
+        }
+        XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).map(\.name), [original.name])
+    }
+
+    func testScopedClearRejectsInvalidUrlsBeforeReadingArchive() throws {
+        for url in ["", "/relative", "https://", "file:///moo2540.invalid"] {
+            XCTAssertThrowsError(try SessionCookieStore.clearForUrl(
+                url, key: storageKey, storage: .shared,
+                copyMatching: { _, _ in XCTFail("Invalid URL must not read Keychain"); return errSecItemNotFound }
+            ))
+        }
+    }
+
+    func testScopedClearPromiseRejectsInvalidArchiveAndPreservesIt() throws {
+        let data = Data([0, 1, 2])
+        XCTAssertEqual(SecItemAdd([
+            kSecClass: kSecClassGenericPassword, kSecAttrAccount: storageKey,
+            kSecValueData: data, kSecAttrAccessible: KeychainHelper.accessibility
+        ] as CFDictionary, nil), errSecSuccess)
+        let rejected = expectation(description: "Promise rejected")
+        NativeCookieModule().clearForUrl("https://moo2540.invalid", promise: Promise(
+            resolve: { _ in XCTFail("Invalid archive must reject") },
+            reject: { code, _, _ in
+                XCTAssertEqual(code, "E_COOKIE_CLEAR")
+                rejected.fulfill()
+            }
+        ))
+        wait(for: [rejected], timeout: 5)
+        var stored: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching([
+            kSecClass: kSecClassGenericPassword, kSecAttrAccount: storageKey, kSecReturnData: true
+        ] as CFDictionary, &stored), errSecSuccess)
+        XCTAssertEqual(stored as? Data, data)
+    }
 }

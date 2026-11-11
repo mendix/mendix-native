@@ -45,7 +45,7 @@ class MxConfiguration(val reactContext: ReactApplicationContext) {
   }
 
   companion object {
-    const val NATIVE_BINARY_VERSION: Int = 41
+    const val NATIVE_BINARY_VERSION: Int = 42
     const val NAME: String = "MxConfiguration"
     var defaultDatabaseName: String = "default"
 
