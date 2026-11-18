@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - We fixed an intermittent issue where Make it Native could fail to load the app with an "Unable to load script" error, because the Metro bundler was checked at the emulator default address (`10.0.2.2:8081`) instead of the address of the Mendix app.
+- We added MxEncryption.getRandomHex(byteLength) to the encryption module, which returns secure random values.
 
 ## [v1.0.0] - 2026-11-04
 
