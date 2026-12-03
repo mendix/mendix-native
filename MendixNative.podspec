@@ -19,6 +19,7 @@ Pod::Spec.new do |s|
   s.private_header_files = "ios/TurboModules/**/*.h"
 
   s.dependency "SSZipArchive"
+  s.dependency "IQKeyboardManager", "~> 6.5"
   s.dependency "RNCAsyncStorage"
   s.dependency "ReactAppDependencyProvider"
 
