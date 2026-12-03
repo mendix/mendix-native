@@ -1,5 +1,6 @@
 import UIKit
 import React
+import IQKeyboardManager
 
 public protocol ReactNativeDelegateInternal: AnyObject {
     func onAppClosed()
@@ -66,14 +67,26 @@ open class ReactNative: NSObject, RCTReloadListener {
                 RCTRegisterReloadCommandListener(self)
             }
         }
+
+        setKeyboardManagerEnabled(true)
     }
     
     public func stop() {
+        setKeyboardManagerEnabled(false)
         hideSplashScreen()
         delegate?.onAppClosed()
         delegate = nil
     }
     
+    // MARK: - Keyboard Methods
+    private func setKeyboardManagerEnabled(_ enabled: Bool) {
+        let keyboardManager = IQKeyboardManager.shared()
+        keyboardManager.isEnabled = enabled
+        if enabled {
+            keyboardManager.isEnableAutoToolbar = false
+        }
+    }
+
     // MARK: - Splash Screen Methods
     public func showSplashScreen() {
         if MendixBackwardsCompatUtility.isHideSplashScreenInClientSupported() {
