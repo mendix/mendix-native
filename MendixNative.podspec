@@ -18,6 +18,7 @@ Pod::Spec.new do |s|
   s.private_header_files = "ios/**/*.h"
 
   s.dependency "SSZipArchive"
+  s.dependency "IQKeyboardManager"
   s.dependency "RNCAsyncStorage"
   s.dependency "ReactCommon"
   s.dependency "ReactAppDependencyProvider"
