@@ -31,6 +31,7 @@ target 'MendixNativeExample' do
   )
   
   pod 'RNCAsyncStorage', :path=> '../node_modules/@react-native-async-storage/async-storage', :modular_headers => true
+  pod 'IQKeyboardManager', :modular_headers => true
 
   post_install do |installer|
     # https://github.com/facebook/react-native/blob/main/packages/react-native/scripts/react_native_pods.rb#L197-L202
@@ -40,6 +41,17 @@ target 'MendixNativeExample' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+    
+    minimum_ios_version = Gem::Version.new(min_ios_version_supported)
+        
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        current_deployment_target = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if current_deployment_target && Gem::Version.new(current_deployment_target) < minimum_ios_version
+          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+        end
+      end
+    end
 
     # react_native_post_install only adds the prebuilt React Native headers to library xcconfigs,
     # so the MendixNative test target can't import the MendixNative module without these.
