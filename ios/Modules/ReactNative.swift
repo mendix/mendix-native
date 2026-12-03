@@ -63,15 +63,33 @@ open class ReactNative: NSObject, RCTReloadListener {
                 RCTRegisterReloadCommandListener(self)
             }
         }
+
+        setKeyboardManagerEnabled(true)
     }
     
     @MainActor
     public func stop() {
+        setKeyboardManagerEnabled(false)
         hideSplashScreen()
         delegate?.onAppClosed()
         delegate = nil
     }
     
+    // MARK: - Keyboard Methods
+    // IQKeyboardManager is provided by the host app's Podfile, so it is resolved at runtime rather than imported.
+    @MainActor
+    private func setKeyboardManagerEnabled(_ enabled: Bool) {
+        guard let managerClass = NSClassFromString("IQKeyboardManager") as? NSObject.Type,
+              managerClass.responds(to: NSSelectorFromString("sharedManager")),
+              let manager = managerClass.perform(NSSelectorFromString("sharedManager"))?.takeUnretainedValue() as? NSObject
+        else { return }
+
+        manager.setValue(enabled, forKey: "enable")
+        if enabled {
+            manager.setValue(false, forKey: "enableAutoToolbar")
+        }
+    }
+
     // MARK: - Splash Screen Methods
     @MainActor
     public func showSplashScreen() {
