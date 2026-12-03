@@ -79,7 +79,6 @@ open class ReactNative: NSObject, RCTReloadListener {
     }
     
     // MARK: - Keyboard Methods
-    @MainActor
     private func setKeyboardManagerEnabled(_ enabled: Bool) {
         let keyboardManager = IQKeyboardManager.shared()
         keyboardManager.isEnabled = enabled
