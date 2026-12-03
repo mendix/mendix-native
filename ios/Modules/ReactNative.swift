@@ -1,5 +1,6 @@
 import UIKit
 import React
+import IQKeyboardManager
 
 public protocol ReactNativeDelegateInternal: AnyObject {
     func onAppClosed()
@@ -78,17 +79,12 @@ open class ReactNative: NSObject, RCTReloadListener {
     }
     
     // MARK: - Keyboard Methods
-    // IQKeyboardManager is provided by the host app's Podfile, so it is resolved at runtime rather than imported.
     @MainActor
     private func setKeyboardManagerEnabled(_ enabled: Bool) {
-        guard let managerClass = NSClassFromString("IQKeyboardManager") as? NSObject.Type,
-              managerClass.responds(to: NSSelectorFromString("sharedManager")),
-              let manager = managerClass.perform(NSSelectorFromString("sharedManager"))?.takeUnretainedValue() as? NSObject
-        else { return }
-
-        manager.setValue(enabled, forKey: "enable")
+        let keyboardManager = IQKeyboardManager.shared()
+        keyboardManager.isEnabled = enabled
         if enabled {
-            manager.setValue(false, forKey: "enableAutoToolbar")
+            keyboardManager.isEnableAutoToolbar = false
         }
     }
 
