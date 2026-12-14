@@ -1,11 +1,11 @@
-name: Build Android Example
+name: Android Build & Test
 
 on:
   workflow_call:
 
 jobs:
   build-android-example:
-    name: Build Android Example
+    name: Android Build & Test
     runs-on: ubuntu-latest
 
     steps:

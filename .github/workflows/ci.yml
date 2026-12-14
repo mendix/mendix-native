@@ -9,11 +9,11 @@ jobs:
     uses: ./.github/workflows/lint.yml
 
   build-android:
-    name: Build Android
+    name: Android Build & Test
     needs: lint
     uses: ./.github/workflows/build-android.yml
 
   build-ios:
-    name: Build iOS
+    name: iOS Build & Test
     needs: lint
     uses: ./.github/workflows/build-ios.yml
