@@ -1,10 +1,33 @@
 import { describe, test, expect, beforeEach } from 'react-native-harness';
 import { NativeCookie } from 'mendix-native';
+import { Platform } from 'react-native';
 
 describe('NativeCookie', () => {
   describe('API surface', () => {
+    test('should expose clearForUrl method', () => {
+      expect(typeof NativeCookie.clearForUrl).toBe('function');
+    });
+
     test('should expose clearAll method', () => {
       expect(typeof NativeCookie.clearAll).toBe('function');
+    });
+  });
+
+  describe('clearForUrl', () => {
+    test('should clear an absent iOS session or explicitly reject on Android', async () => {
+      if (Platform.OS === 'ios') {
+        await expect(
+          NativeCookie.clearForUrl('https://moo2540.invalid/runtime')
+        ).resolves.toBeOneOf([undefined, null]);
+      } else {
+        await expect(
+          NativeCookie.clearForUrl('https://moo2540.invalid/runtime')
+        ).rejects.toThrow('only supported on iOS');
+      }
+    });
+
+    test('should reject invalid URLs', async () => {
+      await expect(NativeCookie.clearForUrl('/relative')).rejects.toThrow();
     });
   });
 

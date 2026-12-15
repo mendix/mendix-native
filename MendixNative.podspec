@@ -26,5 +26,7 @@ Pod::Spec.new do |s|
 
   s.test_spec "Tests" do |test_spec|
     test_spec.source_files = "ios/Tests/**/*.swift"
+    # Keychain tests need an app host: the bare xctest process has no Keychain entitlement.
+    test_spec.requires_app_host = true
   end
 end

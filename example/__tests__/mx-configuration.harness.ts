@@ -2,6 +2,10 @@ import { describe, test, expect } from 'react-native-harness';
 import { MxConfiguration } from 'mendix-native';
 
 describe('MxConfiguration', () => {
+  test('advertises the coordinated MOO-2540 native prerequisites', () => {
+    expect(MxConfiguration.NATIVE_BINARY_VERSION).toBe(42);
+  });
+
   describe('Configuration object', () => {
     test('should be defined', () => {
       expect(MxConfiguration).toBeDefined();

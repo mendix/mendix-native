@@ -18,6 +18,10 @@ class MxCookieModule(reactContext: ReactApplicationContext) :
     cookieModule.clearAll(promise)
   }
 
+  override fun clearForUrl(url: String, promise: Promise) {
+    promise.reject("E_UNSUPPORTED", "clearForUrl is only supported on iOS")
+  }
+
   companion object {
     const val NAME = "MxCookie"
   }
