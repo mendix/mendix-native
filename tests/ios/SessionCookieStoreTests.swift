@@ -42,7 +42,7 @@ final class SessionCookieStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    func testPersistenceUsesDeviceOnlyAccessibilityAndRestoreConsumesCopy() throws {
+    func testPersistenceUsesDeviceOnlyAccessibilityAndRestoreKeepsCopy() throws {
         let original = try cookie()
         HTTPCookieStorage.shared.setCookie(original)
         persistAndWait()
@@ -65,7 +65,12 @@ final class SessionCookieStoreTests: XCTestCase {
         let restored = (HTTPCookieStorage.shared.cookies ?? []).filter { $0.name == cookieName }
         XCTAssertEqual(restored.count, 1)
         XCTAssertEqual(restored.first?.value, original.value)
-        XCTAssertNil(SessionCookieStore.get(key: storageKey))
+        XCTAssertEqual(SessionCookieStore.get(key: storageKey)?.cookies.first?.value, original.value)
+
+        // A kill before the next persist() must still find the session on relaunch.
+        removeInMemoryCookies()
+        SessionCookieStore.restore()
+        XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).filter { $0.name == cookieName }.count, 1)
         SessionCookieStore.restore()
         XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).filter { $0.name == cookieName }.count, 1)
     }
@@ -141,7 +146,7 @@ final class SessionCookieStoreTests: XCTestCase {
         )
     }
 
-    func testFailedMigrationRestoresCookiesButDoesNotConsumeCopy() throws {
+    func testFailedMigrationStillRestoresCookies() throws {
         let original = try cookie()
         let data = try NSKeyedArchiver.archivedData(withRootObject: [original], requiringSecureCoding: false)
         var removed = false
@@ -154,21 +159,12 @@ final class SessionCookieStoreTests: XCTestCase {
             migrate: { _ in false },
             remove: { _ in removed = true }
         )
-        XCTAssertNotNil(restored)
-        SessionCookieStore.restore(
-            storage: HTTPCookieStorage.shared,
-            read: { restored },
-            remove: { removed = true }
-        )
+        XCTAssertEqual(restored?.migrated, false)
         XCTAssertFalse(removed)
+        SessionCookieStore.restore(storage: HTTPCookieStorage.shared, read: { restored?.cookies })
         XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).first { $0.name == cookieName }?.value, original.value)
 
-        SessionCookieStore.restore(
-            storage: HTTPCookieStorage.shared,
-            read: { ([original], true) },
-            remove: { removed = true }
-        )
-        XCTAssertTrue(removed)
+        SessionCookieStore.restore(storage: HTTPCookieStorage.shared, read: { [original] })
         XCTAssertEqual((HTTPCookieStorage.shared.cookies ?? []).filter { $0.name == cookieName }.count, 1)
     }
 

@@ -10,29 +10,17 @@ public class SessionCookieStore {
 
     // MARK: - Public API
     public static func restore() {
-        restore(
-            storage: HTTPCookieStorage.shared,
-            read: { get(key: storageKey) },
-            remove: { clear() }
-        )
+        restore(storage: HTTPCookieStorage.shared, read: { get(key: storageKey)?.cookies })
     }
 
-    static func restore(
-        storage: HTTPCookieStorage,
-        read: () -> (cookies: [HTTPCookie], migrated: Bool)?,
-        remove: () -> Void
-    ) {
-        guard let restored = read() else {
+    static func restore(storage: HTTPCookieStorage, read: () -> [HTTPCookie]?) {
+        guard let cookies = read() else {
             NSLog("SessionCookieStore: No cookies to restore")
             return
         }
 
         let existing = Set(storage.cookies ?? [])
-        restored.cookies.filter { !existing.contains($0) }.forEach { storage.setCookie($0) }
-
-        if restored.migrated {
-            remove()
-        }
+        cookies.filter { !existing.contains($0) }.forEach { storage.setCookie($0) }
     }
 
     public static func persist() {
