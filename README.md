@@ -121,6 +121,87 @@ Run tests:
 yarn test
 ```
 
+## Tests for iOS encrypted storage
+
+New encrypted-storage values and persisted session cookies use
+`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. They remain readable while
+locked after the first unlock, but cannot migrate to a different device through
+a backup. Legacy default-accessibility items are upgraded in place on successful
+read without rotating keys or changing their values. Failed migrations are logged
+and retried on later reads; they do not delete the item.
+
+`MxEncryption.getItemStrict(key)` returns `null` only for an absent iOS Keychain
+item and rejects inaccessible or failed reads. The existing `getItem` still
+returns `null` for `errSecInteractionNotAllowed`. On Android the strict getter
+delegates to the existing storage implementation; its policy is unchanged.
+The strict getter requires a rebuilt native binary; do not deliver callers to
+older binaries through OTA without matching native-dependency requirements.
+
+Release this policy together with client recovery for an existing encrypted
+offline database whose key is genuinely absent after device restore. Never
+delete a database or generate a replacement key based on the legacy getter's
+`null` result. Recovery must clear the affected session, recreate the database,
+and require login/resync.
+
+`NativeCookie.clearForUrl(url: string): Promise<void>` is an iOS-only recovery
+primitive. It accepts an absolute HTTP(S) URL and removes cookies for its exact
+host and matching parent cookie domains (leading-dot domains, with label-boundary
+matching) whose cookie path matches the URL's percent-encoded path. Paths are
+case-sensitive: they match exactly or as a prefix ending at a `/` boundary
+(RFC 6265 path-match). An empty URL path means `/`; query and fragment are ignored.
+Shared `/` authentication cookies match every project; `/other-project` cookies
+are preserved when clearing `/project/runtime`. Ports, expiry, and Secure flags
+do not limit recovery clearing. It serializes with session-cookie
+persistence and filters both the existing Keychain archive and
+`HTTPCookieStorage.shared`, including persistent authentication cookies. Unrelated
+domains and project cookies are preserved, including cookies only in the archive.
+An absent archive is normal; inaccessible, invalid, or failed Keychain reads,
+updates, or deletes reject without clearing in-memory cookies. Rewritten archives
+keep the existing NSCoding format and device-only accessibility. Android explicitly
+rejects as unsupported and its storage policy is unchanged. `clearAll` is unchanged.
+
+Pending native persistence runs before the clear, and subsequent persistence
+reads the cleared shared cookie store; it cannot replay an earlier snapshot.
+The promise resolves after synchronous shared-store deletion. There is no public
+`HTTPCookieStorage` disk-flush acknowledgement, and this queue does not stop
+in-flight networking from writing fresh cookies. Quiesce requests and lifecycle
+restore during recovery; persistent-cookie kill/relaunch and device-restore checks
+remain integration gates. This API never opens or changes a database: the client
+must await success before replacing its main database and retain it on rejection.
+
+**MOO-2540 release gate:** rebuilt iOS and Android binaries with
+`nativeBinaryVersion` **33** and the client restored-database recovery must ship
+together (no npm package version change). Client recovery must gate on version 33
+and iOS capabilities `MxEncryption.getItemStrict` and `NativeCookie.clearForUrl`,
+and call `NativeCookie.clearForUrl(MxConfiguration.RUNTIME_URL)` only for confirmed
+restored-database recovery. A rejected operation must abort recovery, not be treated
+as success. Do not OTA this recovery to older binaries. This native change alone
+does not implement or release the coordinated client recovery.
+
+### Keychain tests
+
+The example's Debug-only Keychain inspector supports the encryption harness
+attribute and legacy-migration checks. Rebuild before running
+`yarn example harness:ios:with:build`; these tests cannot run under ordinary Jest.
+
+The CocoaPods `KeychainTests` test spec includes native cookie lifecycle,
+scoped-clear domain/path isolation, archive preservation, failure propagation,
+queue ordering, migration-failure, and strict-read tests. Run `yarn example pod`
+to install its test target, then run that target's tests on an iOS simulator in Xcode. These
+tests use the test host's cookie store and Keychain accounts, not production
+app storage. Physical-device backup/restore and locked-background checks remain
+separate integration requirements.
+
+For example, from the repository root:
+
+```sh
+xcodebuild test \
+  -workspace example/ios/MendixNativeExample.xcworkspace \
+  -scheme MendixNative-Unit-KeychainTests \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+  -parallel-testing-enabled NO
+```
+
 ### 6. Clean Build Artifacts
 
 If you encounter build issues:

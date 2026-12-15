@@ -19,4 +19,11 @@ RCT_EXPORT_MODULE()
     [[[NativeCookieModule alloc] init] clearAll:promise];
 }
 
+- (void)clearForUrl:(NSString *)url
+           resolve:(nonnull RCTPromiseResolveBlock)resolve
+            reject:(nonnull RCTPromiseRejectBlock)reject {
+    Promise *promise = [Promise instance:resolve reject:reject];
+    [[[NativeCookieModule alloc] init] clearForUrl:url promise:promise];
+}
+
 @end
