@@ -14,7 +14,7 @@ PODS:
   - hermes-engine (260318099.0.4):
     - hermes-engine/Pre-built (= 260318099.0.4)
   - hermes-engine/Pre-built (260318099.0.4)
-  - MendixNative (0.6.2):
+  - MendixNative (1.0.0):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -40,7 +40,7 @@ PODS:
     - RNCAsyncStorage
     - SSZipArchive
     - Yoga
-  - MendixNative/Tests (0.6.2):
+  - MendixNative/Tests (1.0.0):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2160,7 +2160,7 @@ SPEC CHECKSUMS:
   fmt: ba0886e864ebb21d14c98b2e12e164b8002f5b93
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   hermes-engine: a1158910bb7e300b9e3d2f1e2d433f817ec1a4b5
-  MendixNative: 6de5c0daa7124a30fcc7e73b88342caa3fb31eea
+  MendixNative: 2bd6b76387c7a8c7b3915f95abb104664bef8d90
   op-sqlite: 35c49f420ecc7c3890ce85f00b97cd80e51ca043
   OpenSSL-Universal: 9110d21982bb7e8b22a962b6db56a8aa805afde7
   RCT-Folly: 82921e585c0400eda46fac1068297aa9dfb035e4

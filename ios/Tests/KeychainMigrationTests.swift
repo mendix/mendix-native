@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import XCTest
 @testable import MendixNative
@@ -10,7 +11,7 @@ final class KeychainMigrationTests: XCTestCase {
             key: "test-account",
             copyMatching: { query, result in
                 let attributes = query as NSDictionary
-                XCTAssertEqual(attributes[kSecUseAuthenticationUI] as? String, kSecUseAuthenticationUIFail as String)
+                XCTAssertEqual((attributes[kSecUseAuthenticationContext] as? LAContext)?.interactionNotAllowed, true)
                 result?.pointee = [kSecAttrAccessible: kSecAttrAccessibleWhenUnlocked] as CFDictionary
                 return errSecSuccess
             },

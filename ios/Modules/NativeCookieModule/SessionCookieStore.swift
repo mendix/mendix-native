@@ -100,7 +100,7 @@ public class SessionCookieStore {
             kSecClass: kSecClassGenericPassword,
             kSecAttrAccount: key,
             kSecReturnData: true,
-            kSecUseAuthenticationUI: kSecUseAuthenticationUIFail
+            kSecUseAuthenticationContext: nonInteractiveContext()
         ] as CFDictionary
         var item: CFTypeRef?
         let readStatus = copyMatching(readQuery, &item)

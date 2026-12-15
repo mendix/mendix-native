@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import XCTest
 @testable import MendixNative
@@ -46,10 +47,7 @@ final class EncryptedStorageReadTests: XCTestCase {
                 promise: promise,
                 strict: true,
                 copyMatching: { query, _ in
-                    XCTAssertEqual(
-                        (query as NSDictionary)[kSecUseAuthenticationUI] as? String,
-                        kSecUseAuthenticationUIFail as String
-                    )
+                    XCTAssertEqual(((query as NSDictionary)[kSecUseAuthenticationContext] as? LAContext)?.interactionNotAllowed, true)
                     return status
                 }
             )

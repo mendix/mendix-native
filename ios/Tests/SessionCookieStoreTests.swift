@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import XCTest
 @testable import MendixNative
@@ -308,10 +309,7 @@ final class SessionCookieStoreTests: XCTestCase {
         try SessionCookieStore.clearForUrl(
             "https://other.invalid", key: storageKey, storage: .shared,
             copyMatching: { query, output in
-                XCTAssertEqual(
-                    (query as NSDictionary)[kSecUseAuthenticationUI] as? String,
-                    kSecUseAuthenticationUIFail as String
-                )
+                XCTAssertEqual(((query as NSDictionary)[kSecUseAuthenticationContext] as? LAContext)?.interactionNotAllowed, true)
                 output?.pointee = data as CFData
                 return errSecSuccess
             },
