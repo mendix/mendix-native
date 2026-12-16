@@ -1,11 +1,11 @@
-name: Build iOS Example
+name: iOS Build & Test
 
 on:
   workflow_call:
 
 jobs:
   build-ios-example:
-    name: Build iOS Example
+    name: iOS Build & Test
     runs-on: macos-26
 
     steps:
