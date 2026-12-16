@@ -14,8 +14,10 @@ PODS:
   - hermes-engine (260318099.0.4):
     - hermes-engine/Pre-built (= 260318099.0.4)
   - hermes-engine/Pre-built (260318099.0.4)
-  - MendixNative (0.6.2):
+  - IQKeyboardManager (6.5.19)
+  - MendixNative (1.0.0):
     - hermes-engine
+    - IQKeyboardManager
     - RCTRequired
     - RCTTypeSafety
     - React-bridging
@@ -40,8 +42,9 @@ PODS:
     - RNCAsyncStorage
     - SSZipArchive
     - Yoga
-  - MendixNative/Tests (0.6.2):
+  - MendixNative/Tests (1.0.0):
     - hermes-engine
+    - IQKeyboardManager
     - RCTRequired
     - RCTTypeSafety
     - React-bridging
@@ -1878,6 +1881,7 @@ DEPENDENCIES:
   - fmt (from `build/rndeps-facades/fmt`)
   - glog (from `build/rndeps-facades/glog`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
+  - IQKeyboardManager
   - MendixNative (from `../..`)
   - MendixNative/Tests (from `../..`)
   - "op-sqlite (from `../node_modules/@op-engineering/op-sqlite`)"
@@ -1966,6 +1970,7 @@ DEPENDENCIES:
 
 SPEC REPOS:
   trunk:
+    - IQKeyboardManager
     - OpenSSL-Universal
     - SSZipArchive
 
@@ -2160,7 +2165,8 @@ SPEC CHECKSUMS:
   fmt: ba0886e864ebb21d14c98b2e12e164b8002f5b93
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   hermes-engine: a1158910bb7e300b9e3d2f1e2d433f817ec1a4b5
-  MendixNative: 6de5c0daa7124a30fcc7e73b88342caa3fb31eea
+  IQKeyboardManager: c8665b3396bd0b79402b4c573eac345a31c7d485
+  MendixNative: 6b103727cfa072921faa9e54f699bc038e6a3ff4
   op-sqlite: 35c49f420ecc7c3890ce85f00b97cd80e51ca043
   OpenSSL-Universal: 9110d21982bb7e8b22a962b6db56a8aa805afde7
   RCT-Folly: 82921e585c0400eda46fac1068297aa9dfb035e4
@@ -2246,6 +2252,6 @@ SPEC CHECKSUMS:
   SSZipArchive: fe6a26b2a54d5a0890f2567b5cc6de5caa600aef
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
 
-PODFILE CHECKSUM: 31d6da66488cd573eddc9abdf8509ba0bbe3e9bf
+PODFILE CHECKSUM: 4a2dc12865c5beeae0ebfbfa540ca23332ef4b0f
 
 COCOAPODS: 1.15.2
