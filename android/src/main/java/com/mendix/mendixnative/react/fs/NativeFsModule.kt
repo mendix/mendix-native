@@ -18,6 +18,7 @@ import android.util.Base64
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.security.GeneralSecurityException
 import java.nio.charset.StandardCharsets
 import java.util.Objects
 
@@ -254,6 +255,11 @@ class NativeFsModule(private val reactContext: ReactApplicationContext) {
   }
 
   fun writeChunk(blob: ReadableMap, filePath: String, offset: Double, promise: Promise) {
+    val byteOffset = toByteCount(offset) ?: run {
+      promise.reject(ERROR_INVALID_ARGUMENT, "Invalid offset")
+      return
+    }
+
     val blobModule = reactContext.nativeModule<BlobModule>(BlobModule.NAME)
     val blobId: String = blob.getString("blobId") ?: run {
       promise.reject(ERROR_INVALID_BLOB, "The specified blob is invalid")
@@ -267,7 +273,7 @@ class NativeFsModule(private val reactContext: ReactApplicationContext) {
     }
 
     try {
-      fileBackend.writeChunk(bytes, ensureWhiteListedPath(filePath), offset.toLong())
+      fileBackend.writeChunk(bytes, ensureWhiteListedPath(filePath), byteOffset)
     } catch (e: IOException) {
       e.printStackTrace()
       promise.reject(ERROR_CACHE_FAILED, "Failed writing chunk to disk")
@@ -303,6 +309,11 @@ class NativeFsModule(private val reactContext: ReactApplicationContext) {
   }
 
   fun writeChunkBase64(base64: String, filePath: String, offset: Double, promise: Promise) {
+    val byteOffset = toByteCount(offset) ?: run {
+      promise.reject(ERROR_INVALID_ARGUMENT, "Invalid offset")
+      return
+    }
+
     val bytes = try {
       Base64.decode(base64, Base64.DEFAULT)
     } catch (e: IllegalArgumentException) {
@@ -311,7 +322,7 @@ class NativeFsModule(private val reactContext: ReactApplicationContext) {
     }
 
     try {
-      fileBackend.writeChunk(bytes, ensureWhiteListedPath(filePath), offset.toLong())
+      fileBackend.writeChunk(bytes, ensureWhiteListedPath(filePath), byteOffset)
       promise.resolve(null)
     } catch (e: IOException) {
       e.printStackTrace()
@@ -320,6 +331,94 @@ class NativeFsModule(private val reactContext: ReactApplicationContext) {
       e.printStackTrace()
       promise.reject(INVALID_PATH, e)
     }
+  }
+
+  /**
+   * Completes a chunked download: truncates [filePath] to [length], encrypts it when encryption is
+   * enabled and moves it to [destinationPath]. Only for files written via writeChunk/writeChunkBase64.
+   */
+  fun finalizeChunkedFile(filePath: String, length: Double, destinationPath: String, promise: Promise) {
+    val sourcePath: String
+    val targetPath: String
+    try {
+      sourcePath = ensureWhiteListedPath(filePath)
+      targetPath = ensureWhiteListedPath(destinationPath)
+    } catch (e: PathNotAccessibleException) {
+      e.printStackTrace()
+      promise.reject(INVALID_PATH, e)
+      return
+    }
+
+    val expectedLength = toByteCount(length) ?: run {
+      promise.reject(ERROR_INVALID_ARGUMENT, "Invalid length")
+      return
+    }
+
+    val samePath = try {
+      File(sourcePath).canonicalPath == File(targetPath).canonicalPath
+    } catch (e: IOException) {
+      false
+    }
+    if (samePath) {
+      promise.reject(ERROR_INVALID_ARGUMENT, "Source and destination must differ")
+      return
+    }
+
+    val size = try {
+      fileBackend.getFileSize(sourcePath)
+    } catch (_: FileNotFoundException) {
+      promise.reject(ERROR_READ_FAILED, "File does not exist")
+      return
+    } catch (e: IOException) {
+      e.printStackTrace()
+      promise.reject(ERROR_READ_FAILED, "Path is not a file")
+      return
+    }
+
+    if (size < expectedLength) {
+      promise.reject(ERROR_READ_FAILED, "File is shorter than the requested length")
+      return
+    }
+
+    if (fileBackend.isDirectory(targetPath)) {
+      promise.reject(ERROR_MOVE_FAILED, "Destination is a directory")
+      return
+    }
+
+    try {
+      fileBackend.truncateChunkedFile(sourcePath, expectedLength)
+    } catch (e: IOException) {
+      e.printStackTrace()
+      promise.reject(ERROR_CACHE_FAILED, "Failed to finalize chunked file")
+      return
+    }
+
+    try {
+      fileBackend.commitChunkedFile(sourcePath, targetPath)
+    } catch (e: IOException) {
+      e.printStackTrace()
+      promise.reject(ERROR_MOVE_FAILED, "Failed to move file")
+      return
+    } catch (e: GeneralSecurityException) {
+      e.printStackTrace()
+      promise.reject(ERROR_MOVE_FAILED, "Failed to move file")
+      return
+    } catch (e: Exception) {
+      // Anything unexpected must still settle the promise (e.g. runtime errors from the keystore).
+      e.printStackTrace()
+      promise.reject(ERROR_MOVE_FAILED, "Failed to move file")
+      return
+    }
+
+    promise.resolve(null)
+  }
+
+  /** Returns [value] as a byte count/offset, or null unless it is a finite, non-negative integer within JS safe-integer range. */
+  private fun toByteCount(value: Double): Long? {
+    if (!value.isFinite() || value < 0 || value != Math.floor(value) || value > MAX_SAFE_INTEGER) {
+      return null
+    }
+    return value.toLong()
   }
 
   fun getConstants(): Map<String, Any> {
@@ -363,10 +462,13 @@ class NativeFsModule(private val reactContext: ReactApplicationContext) {
   companion object {
     const val NAME: String = "NativeFsModule"
 
+    private const val MAX_SAFE_INTEGER = 9007199254740991.0
+
     private const val ERROR_INVALID_BLOB = "ERROR_INVALID_BLOB"
     private const val ERROR_READ_FAILED = "ERROR_READ_FAILED"
     private const val ERROR_CACHE_FAILED = "ERROR_CACHE_FAILED"
     private const val ERROR_MOVE_FAILED = "ERROR_MOVE_FAILED"
+    private const val ERROR_INVALID_ARGUMENT = "ERROR_INVALID_ARGUMENT"
     private const val ERROR_SERIALIZATION_FAILED = "ERROR_SERIALIZATION_FAILED"
     private const val INVALID_PATH = "INVALID_PATH"
   }

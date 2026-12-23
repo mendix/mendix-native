@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- We added new File System APIs to get the size of a File (`getFileSize`) and write chunks via offset (`writeChunk`), used in 'resume download' functionality. Base64 string variants of `save` and `writeChunk` are available as `saveBase64` and `writeChunkBase64`. `getFileSize` rejects when the file does not exist or its size cannot be determined.
+- We added new File System APIs to get the size of a File (`getFileSize`) and write chunks via offset (`writeChunk`), used in 'resume download' functionality. Base64 string variants of `save` and `writeChunk` are available as `saveBase64` and `writeChunkBase64`. `getFileSize` rejects when the file does not exist or its size cannot be determined. `finalizeChunkedFile(filePath, length, destinationPath)` completes a chunked download: it truncates the file to `length`, moves it to `destinationPath` and applies the same encryption (Android) / file protection (iOS) as `save` when encryption is enabled. `writeChunk` and `writeChunkBase64` reject on write failures and invalid offsets instead of crashing on iOS.
 
 ## [v1.0.0] - 2026-11-04
 

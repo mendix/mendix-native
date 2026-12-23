@@ -109,7 +109,7 @@
             offset:(double)offset
            resolve:(nonnull RCTPromiseResolveBlock)resolve
             reject:(nonnull RCTPromiseRejectBlock)reject {
-    [[[NativeFsModule alloc] init] writeChunk:blob filePath:filePath offset:offset resolve:resolve reject:reject];
+    [[[NativeFsModule alloc] initWithBlobManager:[_moduleRegistry moduleForName:"BlobModule"]] writeChunk:blob filePath:filePath offset:offset resolve:resolve reject:reject];
 }
 
 - (void)saveBase64:(nonnull NSString *)base64
@@ -125,6 +125,14 @@
                  resolve:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject {
     [[[NativeFsModule alloc] init] writeChunkBase64:base64 filePath:filePath offset:offset resolve:resolve reject:reject];
+}
+
+- (void)finalizeChunkedFile:(nonnull NSString *)filePath
+                    length:(double)length
+           destinationPath:(nonnull NSString *)destinationPath
+                   resolve:(nonnull RCTPromiseResolveBlock)resolve
+                    reject:(nonnull RCTPromiseRejectBlock)reject {
+    [[[NativeFsModule alloc] init] finalizeChunkedFile:filePath length:length destinationPath:destinationPath resolve:resolve reject:reject];
 }
 
 @end

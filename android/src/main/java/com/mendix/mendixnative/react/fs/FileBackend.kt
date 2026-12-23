@@ -2,6 +2,7 @@ package com.mendix.mendixnative.react.fs
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import androidx.security.crypto.EncryptedFile
 import com.fasterxml.jackson.databind.JsonMappingException
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -15,6 +16,9 @@ import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 val FILE_ENCRYPTION_SCHEME = EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB
+
+private const val TAG = "FileBackend"
+private const val FINALIZE_TMP_DIR = ".finalize-tmp"
 
 class FileBackend(val context: Context) {
   private var encryptionEnabled = false
@@ -141,6 +145,78 @@ class FileBackend(val context: Context) {
     RandomAccessFile(file, "rw").use { raf ->
       raf.seek(offset)
       raf.write(data)
+    }
+  }
+
+  /** Truncates a file written via [writeChunk] to exactly [length] bytes. */
+  @Throws(IOException::class)
+  fun truncateChunkedFile(filePath: String, length: Long) {
+    RandomAccessFile(File(filePath), "rw").use { it.setLength(length) }
+  }
+
+  /**
+   * Moves a chunked (plaintext) file to [destinationPath], replacing an existing destination.
+   * When encryption is enabled (same rule as [save]) the content is streamed into an
+   * [EncryptedFile] and then swapped into place, see [commitEncrypted].
+   */
+  @Throws(IOException::class, GeneralSecurityException::class)
+  fun commitChunkedFile(filePath: String, destinationPath: String) {
+    val src = File(filePath)
+    val dest = File(destinationPath)
+
+    if (this.encryptionEnabled && !isOfflineFile(destinationPath)) {
+      commitEncrypted(src, dest, ::getEncryptedFileOutputStream)
+    } else {
+      dest.parentFile?.mkdirs()
+      Files.move(src.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+  }
+
+  /**
+   * Encrypts [src] into [dest] without ever exposing a partial [dest]: the ciphertext is written
+   * to a temp file with the same name as [dest] (Jetpack [EncryptedFile] binds only the file name
+   * as associated data, so it stays decryptable after the rename) in a sibling directory on the
+   * same filesystem, then atomically moved over [dest]. On failure [src] and any existing [dest]
+   * are left untouched.
+   *
+   * [openOutput] must open an encrypting stream for the given path, replacing a stale file there.
+   */
+  @Throws(IOException::class, GeneralSecurityException::class)
+  internal fun commitEncrypted(src: File, dest: File, openOutput: (String) -> OutputStream) {
+    val tmpDir = File(dest.absoluteFile.parentFile, FINALIZE_TMP_DIR)
+    val tmp = File(tmpDir, dest.name)
+
+    try {
+      // Remove a leftover from an earlier killed run: EncryptedFile refuses to open an existing file.
+      tmp.delete()
+      openOutput(tmp.path).use { out ->
+        FileInputStream(src).use { input -> input.copyTo(out) }
+      }
+      Files.move(
+        tmp.toPath(),
+        dest.toPath(),
+        StandardCopyOption.REPLACE_EXISTING,
+        StandardCopyOption.ATOMIC_MOVE
+      )
+    } catch (e: Exception) {
+      tmp.delete()
+      throw e
+    } finally {
+      // Only removes the directory when it is empty.
+      tmpDir.delete()
+    }
+
+    removeConsumedSource(src)
+  }
+
+  /** Deletes [src]; if that fails, empties it so no plaintext copy remains. */
+  internal fun removeConsumedSource(src: File) {
+    if (src.delete()) return
+    Log.w(TAG, "Failed to delete chunked source file after encrypting it")
+    try {
+      RandomAccessFile(src, "rw").use { it.setLength(0) }
+    } catch (e: IOException) {
+      Log.w(TAG, "Failed to truncate chunked source file after encrypting it", e)
     }
   }
 

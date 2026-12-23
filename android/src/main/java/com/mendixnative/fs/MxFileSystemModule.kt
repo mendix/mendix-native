@@ -79,6 +79,15 @@ class MxFileSystemModule(reactContext: ReactApplicationContext) :
     fsModule.writeChunkBase64(base64, filePath, offset, promise)
   }
 
+  override fun finalizeChunkedFile(
+    filePath: String,
+    length: Double,
+    destinationPath: String,
+    promise: Promise
+  ) {
+    fsModule.finalizeChunkedFile(filePath, length, destinationPath, promise)
+  }
+
   companion object {
     const val NAME = "MxFileSystem"
   }

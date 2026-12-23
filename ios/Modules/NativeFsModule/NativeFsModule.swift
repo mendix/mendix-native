@@ -12,6 +12,7 @@ public class NativeFsModule: NSObject {
     private static let ERROR_MOVE_FAILED = "ERROR_MOVE_FAILED"
     private static let ERROR_DELETE_FAILED = "ERROR_DELETE_FAILED"
     private static let ERROR_SERIALIZATION_FAILED = "ERROR_SERIALIZATION_FAILED"
+    private static let ERROR_INVALID_ARGUMENT = "ERROR_INVALID_ARGUMENT"
     private static let INVALID_PATH = "INVALID_PATH"
     
     private static let NativeFsErrorDomain = "com.mendix.mendixnative.nativefsmodule"
@@ -109,10 +110,28 @@ public class NativeFsModule: NSObject {
         try fileManager.removeItem(atPath: filepath)
     }
     
+    /// Returns the value as a byte count/offset, or nil when it is not a finite, non-negative
+    /// integer within JS safe-integer range (so `UInt64(value)` can never trap).
+    private static func byteCount(_ value: Double) -> UInt64? {
+        guard value.isFinite,
+              value >= 0,
+              value.rounded(.towardZero) == value,
+              value <= 9007199254740991 else {
+            return nil
+        }
+        return UInt64(value)
+    }
+    
     private static func standardizedPath(_ path: String) -> String {
         return URL(fileURLWithPath: path).standardizedFileURL.path
     }
     
+    /// Like `standardizedPath` but also resolves symlinks (e.g. `/var` vs `/private/var`), so the
+    /// same file reached through two spellings compares equal.
+    private static func resolvedPath(_ path: String) -> String {
+        return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
     static func ensureWhiteListedPath(_ paths: [String]) throws {
         let documentsPath = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first ?? ""
         let cachesPath = NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true).first ?? ""
@@ -386,25 +405,122 @@ public class NativeFsModule: NSObject {
                                 resolve: @escaping RCTPromiseResolveBlock,
                                 reject: @escaping RCTPromiseRejectBlock) {
 
+        guard let byteOffset = NativeFsModule.byteCount(offset) else {
+            reject(NativeFsModule.ERROR_INVALID_ARGUMENT, NativeFsModule.formatError("Invalid offset"), nil)
+            return
+        }
+
         let fileManager = FileManager.default
-        let byteOffset = UInt64(offset)
 
         do {
             if !fileManager.fileExists(atPath: filePath) {
                 let directoryURL = URL(fileURLWithPath: (filePath as NSString).deletingLastPathComponent)
                 try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true, attributes: nil)
-                fileManager.createFile(atPath: filePath, contents: nil, attributes: nil)
+                guard fileManager.createFile(atPath: filePath, contents: nil, attributes: nil) else {
+                    reject(NativeFsModule.ERROR_SAVE_FAILED, NativeFsModule.formatError("Failed to create file"), nil)
+                    return
+                }
             }
 
             let fileHandle = try FileHandle(forWritingTo: URL(fileURLWithPath: filePath))
             defer { try? fileHandle.close() }
 
             try fileHandle.seek(toOffset: byteOffset)
-            fileHandle.write(data)
+            // The throwing API reports failures (e.g. disk full) instead of raising an
+            // uncatchable NSFileHandleOperationException like the legacy write(_:).
+            try fileHandle.write(contentsOf: data)
 
             resolve(nil)
         } catch {
             reject(NativeFsModule.ERROR_SAVE_FAILED, NativeFsModule.formatError("Failed to write chunk"), error)
+        }
+    }
+
+    /// Completes a chunked download: truncates `filePath` to `length`, applies file protection when
+    /// encryption is enabled and moves it to `destinationPath`. Only for files written via writeChunk.
+    public func finalizeChunkedFile(_ filePath: String,
+                                    length: Double,
+                                    destinationPath: String,
+                                    resolve: @escaping RCTPromiseResolveBlock,
+                                    reject: @escaping RCTPromiseRejectBlock) {
+
+        guard isWhiteListedPath(filePath, destinationPath, reject: reject) else { return }
+
+        guard let expectedLength = NativeFsModule.byteCount(length) else {
+            reject(NativeFsModule.ERROR_INVALID_ARGUMENT, NativeFsModule.formatError("Invalid length"), nil)
+            return
+        }
+
+        guard NativeFsModule.resolvedPath(filePath) != NativeFsModule.resolvedPath(destinationPath) else {
+            reject(NativeFsModule.ERROR_INVALID_ARGUMENT, NativeFsModule.formatError("Source and destination must differ"), nil)
+            return
+        }
+
+        let fileManager = FileManager.default
+
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: filePath, isDirectory: &isDirectory) else {
+            reject(NativeFsModule.ERROR_READ_FAILED, NativeFsModule.formatError("File does not exist"), nil)
+            return
+        }
+        guard !isDirectory.boolValue else {
+            reject(NativeFsModule.ERROR_READ_FAILED, NativeFsModule.formatError("Path is not a file"), nil)
+            return
+        }
+
+        let size: UInt64
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: filePath)
+            guard let fileSize = (attributes[.size] as? NSNumber)?.uint64Value else {
+                reject(NativeFsModule.ERROR_READ_FAILED, NativeFsModule.formatError("Failed to get file size"), nil)
+                return
+            }
+            size = fileSize
+        } catch {
+            reject(NativeFsModule.ERROR_READ_FAILED, NativeFsModule.formatError("Failed to get file size"), error)
+            return
+        }
+        guard size >= expectedLength else {
+            reject(NativeFsModule.ERROR_READ_FAILED, NativeFsModule.formatError("File is shorter than the requested length"), nil)
+            return
+        }
+
+        var destinationIsDirectory: ObjCBool = false
+        let destinationExists = fileManager.fileExists(atPath: destinationPath, isDirectory: &destinationIsDirectory)
+        guard !(destinationExists && destinationIsDirectory.boolValue) else {
+            reject(NativeFsModule.ERROR_MOVE_FAILED, NativeFsModule.formatError("Destination is a directory"), nil)
+            return
+        }
+
+        do {
+            let fileHandle = try FileHandle(forWritingTo: URL(fileURLWithPath: filePath))
+            defer { try? fileHandle.close() }
+            try fileHandle.truncate(atOffset: expectedLength)
+        } catch {
+            reject(NativeFsModule.ERROR_SAVE_FAILED, NativeFsModule.formatError("Failed to finalize chunked file"), error)
+            return
+        }
+
+        if NativeFsModule.encryptionEnabled {
+            do {
+                try fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: filePath)
+            } catch {
+                reject(NativeFsModule.ERROR_SAVE_FAILED, NativeFsModule.formatError("Failed to finalize chunked file"), error)
+                return
+            }
+        }
+
+        do {
+            let directoryURL = URL(fileURLWithPath: (destinationPath as NSString).deletingLastPathComponent)
+            try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true, attributes: nil)
+            // rename(2) atomically replaces an existing destination (a failure leaves both files
+            // untouched) and keeps the inode, so the protection class set above carries over.
+            guard Darwin.rename(filePath, destinationPath) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: nil)
+            }
+            resolve(nil)
+        } catch {
+            reject(NativeFsModule.ERROR_MOVE_FAILED, NativeFsModule.formatError("Failed to move file"), error)
         }
     }
 

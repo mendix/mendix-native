@@ -35,6 +35,8 @@ const initFs = () => {
     getFileSize: NativeMxFileSystem.getFileSize,
     writeChunk: (blob: BlobData, filePath: string, offset: number) =>
       NativeMxFileSystem.writeChunk(blob, filePath, offset),
+    // Only for files written with writeChunk/writeChunkBase64; truncates, applies encryption, moves to destinationPath
+    finalizeChunkedFile: NativeMxFileSystem.finalizeChunkedFile,
 
     //Methods - base64 string variants of save and writeChunk
     saveBase64: NativeMxFileSystem.saveBase64,

@@ -44,6 +44,11 @@ export interface Spec extends TurboModule {
     filePath: string,
     offset: number
   ): Promise<void>;
+  finalizeChunkedFile(
+    filePath: string,
+    length: number,
+    destinationPath: string
+  ): Promise<void>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('MxFileSystem');
