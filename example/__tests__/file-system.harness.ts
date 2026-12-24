@@ -575,6 +575,9 @@ describe('NativeFileSystem', () => {
       ['a non-alphabet character', 'AQ!ID'],
       ['line breaks', 'AQID\nBAUG'],
       ['missing padding', 'AQIDBA'],
+      // Length is a multiple of 4, so only the alphabet check (not a length check) can reject these.
+      ['a non-alphabet character in a correctly sized string', 'AQ!D'],
+      ['a line break in a correctly sized string', 'AQID\nBAU='],
     ];
     for (const [label, base64] of malformedBase64) {
       test(`should reject base64 with ${label}`, async () => {
