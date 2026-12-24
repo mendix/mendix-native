@@ -31,6 +31,18 @@ const initFs = () => {
     readJson: <T>(filepath: string) =>
       NativeMxFileSystem.readJson(filepath) as Promise<T>,
 
+    //Methods - file operations required for resumable downloads
+    getFileSize: NativeMxFileSystem.getFileSize,
+    // Rejects when offset is past the current end of the file (a missing file has size 0); the blob is not released, close it in JS
+    writeChunk: (blob: BlobData, filePath: string, offset: number) =>
+      NativeMxFileSystem.writeChunk(blob, filePath, offset),
+    // Only for files written with writeChunk/writeChunkBase64; truncates, applies encryption, moves to destinationPath
+    finalizeChunkedFile: NativeMxFileSystem.finalizeChunkedFile,
+
+    //Methods - base64 string variants of save and writeChunk; strict RFC 4648 (padded, no whitespace/line breaks)
+    saveBase64: NativeMxFileSystem.saveBase64,
+    writeChunkBase64: NativeMxFileSystem.writeChunkBase64,
+
     //Helpers
     relativeToDocumentsAbsolutePath: (path: string) =>
       path.startsWith(docDirPath) ? path : [docDirPath, path].join('/'),
