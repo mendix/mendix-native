@@ -193,4 +193,52 @@ final class NativeFsFinalizeTests: XCTestCase {
 
         XCTAssertEqual(code, "ERROR_INVALID_ARGUMENT")
     }
+
+    func testWriteChunkBase64RejectsOffsetPastEndOfMissingFile() {
+        var code: String?
+        NativeFsModule().writeChunkBase64(
+            "AQID",
+            filePath: path("missing.part"),
+            offset: 1,
+            resolve: { _ in },
+            reject: { c, _, _ in code = c }
+        )
+
+        XCTAssertEqual(code, "ERROR_INVALID_ARGUMENT")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path("missing.part")))
+    }
+
+    func testWriteChunkBase64RejectsOffsetPastEndOfFile() throws {
+        let part = path("a.part")
+        try Data([1, 2, 3]).write(to: URL(fileURLWithPath: part))
+
+        var code: String?
+        NativeFsModule().writeChunkBase64(
+            "AQID",
+            filePath: part,
+            offset: 4,
+            resolve: { _ in },
+            reject: { c, _, _ in code = c }
+        )
+
+        XCTAssertEqual(code, "ERROR_INVALID_ARGUMENT")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: part)), Data([1, 2, 3]))
+    }
+
+    func testWriteChunkBase64AppendsAtEndOfFile() throws {
+        let part = path("a.part")
+        try Data([1, 2, 3]).write(to: URL(fileURLWithPath: part))
+
+        var resolved = false
+        NativeFsModule().writeChunkBase64(
+            "BAUG",
+            filePath: part,
+            offset: 3,
+            resolve: { _ in resolved = true },
+            reject: { _, _, _ in }
+        )
+
+        XCTAssertTrue(resolved)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: part)), Data([1, 2, 3, 4, 5, 6]))
+    }
 }

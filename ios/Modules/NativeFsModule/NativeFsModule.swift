@@ -412,6 +412,23 @@ public class NativeFsModule: NSObject {
 
         let fileManager = FileManager.default
 
+        // Reject a stale resume offset instead of leaving a zero-filled gap; a missing file has size 0.
+        var currentSize: UInt64 = 0
+        if fileManager.fileExists(atPath: filePath) {
+            guard let attributes = try? fileManager.attributesOfItem(atPath: filePath),
+                  let size = (attributes[.size] as? NSNumber)?.uint64Value else {
+                reject(NativeFsModule.ERROR_SAVE_FAILED, NativeFsModule.formatError("Failed to get file size"), nil)
+                return
+            }
+            currentSize = size
+        }
+        guard byteOffset <= currentSize else {
+            reject(NativeFsModule.ERROR_INVALID_ARGUMENT,
+                   NativeFsModule.formatError("Offset \(byteOffset) is beyond the end of the file (\(currentSize) bytes)"),
+                   nil)
+            return
+        }
+
         do {
             if !fileManager.fileExists(atPath: filePath) {
                 let directoryURL = URL(fileURLWithPath: (filePath as NSString).deletingLastPathComponent)

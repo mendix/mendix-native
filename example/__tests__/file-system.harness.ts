@@ -519,6 +519,79 @@ describe('NativeFileSystem', () => {
       }
       expect(await NativeFileSystem.fileExists(filePath)).toBe(false);
     });
+
+    test('should reject an offset past the end of a missing file', async () => {
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'chunk-gap-missing.bin'
+      );
+      await NativeFileSystem.remove(filePath);
+
+      try {
+        await NativeFileSystem.writeChunkBase64(btoa('abc'), filePath, 1048576);
+        expect(true).toBe(false);
+      } catch (error: any) {
+        expect(error.message).contains('beyond the end of the file');
+      }
+      expect(await NativeFileSystem.fileExists(filePath)).toBe(false);
+    });
+
+    test('should reject an offset past the end of an existing file', async () => {
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'chunk-gap-existing.bin'
+      );
+      await NativeFileSystem.remove(filePath);
+      await NativeFileSystem.writeChunkBase64(btoa('hello'), filePath, 0);
+
+      try {
+        await NativeFileSystem.writeChunkBase64(btoa('abc'), filePath, 6);
+        expect(true).toBe(false);
+      } catch (error: any) {
+        expect(error.message).contains('beyond the end of the file');
+      }
+      expect(await NativeFileSystem.getFileSize(filePath)).toBe(5);
+
+      await NativeFileSystem.remove(filePath);
+    });
+
+    test('should allow overwriting at an offset inside the file', async () => {
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'chunk-overwrite.bin'
+      );
+      await NativeFileSystem.remove(filePath);
+      NativeFileSystem.setEncryptionEnabled(false);
+
+      await NativeFileSystem.writeChunkBase64(btoa('hello'), filePath, 0);
+      await NativeFileSystem.writeChunkBase64(btoa('LLO!'), filePath, 2);
+
+      expect(await NativeFileSystem.getFileSize(filePath)).toBe(6);
+      const dataUrl = await NativeFileSystem.readAsDataURL(filePath);
+      expect(dataUrl).toContain(btoa('heLLO!'));
+
+      await NativeFileSystem.remove(filePath);
+    });
+
+    // Both platforms decode strictly, so malformed input is rejected instead of written as wrong bytes.
+    const malformedBase64: Array<[string, string]> = [
+      ['a non-alphabet character', 'AQ!ID'],
+      ['line breaks', 'AQID\nBAUG'],
+      ['missing padding', 'AQIDBA'],
+    ];
+    for (const [label, base64] of malformedBase64) {
+      test(`should reject base64 with ${label}`, async () => {
+        const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+          'chunk-bad-base64.bin'
+        );
+        await NativeFileSystem.remove(filePath);
+
+        try {
+          await NativeFileSystem.writeChunkBase64(base64, filePath, 0);
+          expect(true).toBe(false);
+        } catch (error: any) {
+          expect(error.message).contains('Invalid base64 string');
+        }
+        expect(await NativeFileSystem.fileExists(filePath)).toBe(false);
+      });
+    }
   });
 
   describe('writeChunk', () => {
@@ -542,6 +615,29 @@ describe('NativeFileSystem', () => {
 
       blob1.close();
       blob2.close();
+      await NativeFileSystem.remove(filePath);
+    });
+
+    test('should write consecutive slices of one blob', async () => {
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'chunk-blob-slices.bin'
+      );
+      await NativeFileSystem.remove(filePath);
+      NativeFileSystem.setEncryptionEnabled(false);
+
+      // Slices share the parent's blobId, so writeChunk must not release it after the first chunk.
+      const blob = new Blob(['hello mendix']);
+      const first = blob.slice(0, 6) as unknown as RNBlob;
+      const second = blob.slice(6, 12) as unknown as RNBlob;
+
+      await NativeFileSystem.writeChunk(first.data, filePath, 0);
+      await NativeFileSystem.writeChunk(second.data, filePath, 6);
+
+      expect(await NativeFileSystem.getFileSize(filePath)).toBe(12);
+      const dataUrl = await NativeFileSystem.readAsDataURL(filePath);
+      expect(dataUrl).toContain(btoa('hello mendix'));
+
+      (blob as unknown as RNBlob).close();
       await NativeFileSystem.remove(filePath);
     });
   });

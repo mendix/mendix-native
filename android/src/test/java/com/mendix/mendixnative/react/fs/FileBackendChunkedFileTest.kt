@@ -188,4 +188,49 @@ class FileBackendChunkedFileTest {
       locked.setWritable(true)
     }
   }
+
+  @Test
+  fun writeChunkCreatesFileAtOffsetZero() {
+    val file = File(dir, "new.part")
+
+    backend.writeChunk(byteArrayOf(1, 2, 3), file.absolutePath, 0)
+
+    assertArrayEquals(byteArrayOf(1, 2, 3), file.readBytes())
+  }
+
+  @Test
+  fun writeChunkAppendsAtEndAndOverwritesInside() {
+    val file = File(dir, "a.part").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+    backend.writeChunk(byteArrayOf(4, 5), file.absolutePath, 3)
+    backend.writeChunk(byteArrayOf(9), file.absolutePath, 1)
+
+    assertArrayEquals(byteArrayOf(1, 9, 3, 4, 5), file.readBytes())
+  }
+
+  @Test
+  fun writeChunkRejectsOffsetPastEndOfFile() {
+    val file = File(dir, "a.part").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+    try {
+      backend.writeChunk(byteArrayOf(4), file.absolutePath, 4)
+      fail("Expected ChunkOffsetOutOfRangeException")
+    } catch (_: ChunkOffsetOutOfRangeException) {
+    }
+
+    assertArrayEquals(byteArrayOf(1, 2, 3), file.readBytes())
+  }
+
+  @Test
+  fun writeChunkRejectsNonZeroOffsetForMissingFile() {
+    val file = File(dir, "missing.part")
+
+    try {
+      backend.writeChunk(byteArrayOf(1), file.absolutePath, 1)
+      fail("Expected ChunkOffsetOutOfRangeException")
+    } catch (_: ChunkOffsetOutOfRangeException) {
+    }
+
+    assertFalse(file.exists())
+  }
 }

@@ -137,9 +137,21 @@ class FileBackend(val context: Context) {
     return file.length()
   }
 
+  /**
+   * Writes [data] at [offset], creating the file when missing. Throws
+   * [ChunkOffsetOutOfRangeException] when [offset] is past the current end of the file (a missing
+   * file has size 0), so a stale resume offset can't leave a zero-filled gap.
+   */
   @Throws(IOException::class)
   fun writeChunk(data: ByteArray, filePath: String, offset: Long) {
     val file = File(filePath)
+    if (file.isDirectory) {
+      throw IOException("Path is a directory")
+    }
+    val currentSize = file.length() // 0 when the file does not exist
+    if (offset > currentSize) {
+      throw ChunkOffsetOutOfRangeException(offset, currentSize)
+    }
     file.parentFile?.mkdirs()
 
     RandomAccessFile(file, "rw").use { raf ->
