@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- We fixed an issue on Android where certain file operations, such as overwriting or moving files, did not consistently preserve file encryption when enabled.
+
 ## [v1.0.1] - 2026-12-16
 
 ### Fixed
