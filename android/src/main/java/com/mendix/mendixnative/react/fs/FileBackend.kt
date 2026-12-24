@@ -16,6 +16,8 @@ import java.util.zip.ZipFile
 
 val FILE_ENCRYPTION_SCHEME = EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB
 
+private const val ENCRYPT_TMP_DIR = ".encrypt-tmp"
+
 class FileBackend(val context: Context) {
   private var encryptionEnabled = false
 
@@ -23,22 +25,10 @@ class FileBackend(val context: Context) {
     this.encryptionEnabled = encryptionEnabled
   }
 
-  @Throws(IOException::class)
+  @Throws(IOException::class, GeneralSecurityException::class)
   fun save(data: ByteArray, filePath: String) {
-
     if (this.encryptionEnabled && !isOfflineFile(filePath)) {
-      val isOverride = exists(filePath)
-      val outputFilePath = if (isOverride) getTempFilePath(filePath) else filePath
-
-      getEncryptedFileOutputStream(outputFilePath).apply {
-        write(data)
-        flush()
-        close()
-      }
-
-      if (isOverride) {
-        moveFile(outputFilePath, filePath)
-      }
+      writeEncryptedAtomically(data, File(filePath), ::getEncryptedFileOutputStream)
     } else {
       getUnencryptedFileOutputStream(data, filePath)
     }
@@ -94,17 +84,63 @@ class FileBackend(val context: Context) {
     return encryptedFile.openFileInput()
   }
 
-  @Throws(IOException::class)
+  @Throws(IOException::class, GeneralSecurityException::class)
   fun moveFile(filePath: String, newPath: String) {
     val src = File(filePath)
     val dest = File(newPath)
-    if (encryptionEnabled || !moveFileByRename(src, dest)) {
+    if (encryptionEnabled) {
+      // A rename is not enough: EncryptedFile binds the file name, so the content is re-encrypted
+      // under the new name (offline files stay unencrypted, same rule as [save]).
+      val data = read(filePath)
+      if (isOfflineFile(newPath)) {
+        getUnencryptedFileOutputStream(data, newPath)
+      } else {
+        writeEncryptedAtomically(data, dest, ::getEncryptedFileOutputStream)
+      }
+      src.delete()
+    } else if (!moveFileByRename(src, dest)) {
       val data = read(filePath)
       dest.parentFile?.mkdirs()
       FileOutputStream(newPath).use { outputStream ->
         outputStream.write(data)
         File(filePath).delete()
       }
+    }
+  }
+
+  /**
+   * Writes [data] encrypted to [dest], replacing an existing file, without ever leaving plaintext
+   * or a partial file at [dest]. The ciphertext is written to a temp file with the same name as
+   * [dest] (Jetpack [EncryptedFile] binds the file name as associated data, so a file encrypted
+   * under another name can't be decrypted after a rename) in a sibling directory on the same
+   * filesystem, then atomically moved over [dest]. On failure an existing [dest] is left untouched.
+   *
+   * [openOutput] must open an encrypting stream for the given path, replacing a stale file there.
+   */
+  @Throws(IOException::class, GeneralSecurityException::class)
+  internal fun writeEncryptedAtomically(data: ByteArray, dest: File, openOutput: (String) -> OutputStream) {
+    if (dest.isDirectory) {
+      throw IOException("Path is a directory")
+    }
+    val tmpDir = File(dest.absoluteFile.parentFile, ENCRYPT_TMP_DIR)
+    val tmp = File(tmpDir, dest.name)
+
+    try {
+      // Remove a leftover from an earlier killed run: EncryptedFile refuses to open an existing file.
+      tmp.delete()
+      openOutput(tmp.path).use { it.write(data) }
+      Files.move(
+        tmp.toPath(),
+        dest.toPath(),
+        StandardCopyOption.REPLACE_EXISTING,
+        StandardCopyOption.ATOMIC_MOVE
+      )
+    } catch (e: Exception) {
+      tmp.delete()
+      throw e
+    } finally {
+      // Only removes the directory when it is empty.
+      tmpDir.delete()
     }
   }
 
@@ -258,10 +294,6 @@ class FileBackend(val context: Context) {
   fun readAsUnencryptedFile(filePath: String): ByteArray {
     val inputStream = File(filePath).inputStream()
     return inputStream.readBytes()
-  }
-
-  private fun getTempFilePath(filePath: String): String {
-    return filePath + "temp"
   }
 
   private fun isOfflineFile(filePath: String): Boolean {
