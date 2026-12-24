@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { describe, test, expect } from 'react-native-harness';
 import { NativeFileSystem } from 'mendix-native';
 
@@ -254,6 +255,115 @@ describe('NativeFileSystem', () => {
         NativeFileSystem.setEncryptionEnabled(false);
         NativeFileSystem.setEncryptionEnabled(true);
       }).not.toThrow();
+    });
+  });
+
+  // Android encrypts file content itself (iOS relies on OS file protection, so its raw bytes are
+  // always readable). With encryption switched off, reads return the raw bytes on disk, which
+  // shows whether a file was stored encrypted.
+  describe('encryption at rest (Android)', () => {
+    const marker = 'plaintext-marker-1234567890';
+
+    const rawContent = async (filePath: string) => {
+      NativeFileSystem.setEncryptionEnabled(false);
+      return NativeFileSystem.readAsText(filePath);
+    };
+
+    test('should keep an overwritten file encrypted', async () => {
+      if (Platform.OS !== 'android') {
+        return;
+      }
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'encrypted-overwrite.json'
+      );
+      await NativeFileSystem.remove(filePath);
+
+      try {
+        NativeFileSystem.setEncryptionEnabled(true);
+        await NativeFileSystem.writeJson({ value: 'first' }, filePath);
+        await NativeFileSystem.writeJson({ value: marker }, filePath);
+
+        expect(await NativeFileSystem.readJson(filePath)).toEqual({
+          value: marker,
+        });
+        expect(await rawContent(filePath)).not.toContain(marker);
+      } finally {
+        NativeFileSystem.setEncryptionEnabled(false);
+        await NativeFileSystem.remove(filePath);
+      }
+    });
+
+    test('should keep a file encrypted when saved for the first time', async () => {
+      if (Platform.OS !== 'android') {
+        return;
+      }
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'encrypted-first-save.json'
+      );
+      await NativeFileSystem.remove(filePath);
+
+      try {
+        NativeFileSystem.setEncryptionEnabled(true);
+        await NativeFileSystem.writeJson({ value: marker }, filePath);
+
+        expect(await NativeFileSystem.readJson(filePath)).toEqual({
+          value: marker,
+        });
+        expect(await rawContent(filePath)).not.toContain(marker);
+      } finally {
+        NativeFileSystem.setEncryptionEnabled(false);
+        await NativeFileSystem.remove(filePath);
+      }
+    });
+
+    test('should keep a moved file encrypted', async () => {
+      if (Platform.OS !== 'android') {
+        return;
+      }
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'encrypted-move-source.json'
+      );
+      const movedPath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'encrypted-move-target.json'
+      );
+      await NativeFileSystem.remove(filePath);
+      await NativeFileSystem.remove(movedPath);
+
+      try {
+        NativeFileSystem.setEncryptionEnabled(true);
+        await NativeFileSystem.writeJson({ value: marker }, filePath);
+        await NativeFileSystem.move(filePath, movedPath);
+
+        expect(await NativeFileSystem.fileExists(filePath)).toBe(false);
+        expect(await NativeFileSystem.readJson(movedPath)).toEqual({
+          value: marker,
+        });
+        expect(await rawContent(movedPath)).not.toContain(marker);
+      } finally {
+        NativeFileSystem.setEncryptionEnabled(false);
+        await NativeFileSystem.remove(filePath);
+        await NativeFileSystem.remove(movedPath);
+      }
+    });
+
+    test('should store plain content when encryption is disabled', async () => {
+      if (Platform.OS !== 'android') {
+        return;
+      }
+      const filePath = NativeFileSystem.relativeToDocumentsAbsolutePath(
+        'unencrypted-save.json'
+      );
+      await NativeFileSystem.remove(filePath);
+
+      try {
+        NativeFileSystem.setEncryptionEnabled(false);
+        await NativeFileSystem.writeJson({ value: marker }, filePath);
+
+        // Confirms the raw read used above really exposes unencrypted content.
+        expect(await rawContent(filePath)).toContain(marker);
+      } finally {
+        await NativeFileSystem.remove(filePath);
+      }
     });
   });
 
