@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- We fixed an issue where Android system Back could close apps targeting Android 16 (API 36) instead of navigating back within the app.
+
 ## [v0.3.6] - 2026-12-16
 
 ### Fixed

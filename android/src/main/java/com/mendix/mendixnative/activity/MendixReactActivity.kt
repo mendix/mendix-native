@@ -3,6 +3,7 @@ package com.mendix.mendixnative.activity
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
+import androidx.activity.OnBackPressedCallback
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.bridge.ReactContext
@@ -23,6 +24,12 @@ open class MendixReactActivity : ReactActivity(), DevAppMenuHandler, LaunchScree
   private var splashScreenPresenter: MendixSplashScreenPresenter? =
     (application as? MendixApplication)?.createSplashScreenPresenter()
 
+  private val backPressedCallback = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      onBackPressed()
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     mendixApp = mendixApp
       ?: intent.getSerializableExtra(MENDIX_APP_INTENT_KEY) as? MendixApp
@@ -35,6 +42,23 @@ open class MendixReactActivity : ReactActivity(), DevAppMenuHandler, LaunchScree
     mendixInitializer.onCreate(mendixApp!!, this, intent.getBooleanExtra(CLEAR_DATA, false))
 
     super.onCreate(null)
+    onBackPressedDispatcher.addCallback(this, backPressedCallback)
+  }
+
+  override fun onBackPressed() {
+    if (!reactActivityDelegate.onBackPressed()) {
+      invokeDefaultOnBackPressed()
+    }
+  }
+
+  override fun invokeDefaultOnBackPressed() {
+    val wasEnabled = backPressedCallback.isEnabled
+    backPressedCallback.isEnabled = false
+    try {
+      super.invokeDefaultOnBackPressed()
+    } finally {
+      backPressedCallback.isEnabled = wasEnabled
+    }
   }
 
   override fun onDestroy() {
