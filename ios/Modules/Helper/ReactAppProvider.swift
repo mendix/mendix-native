@@ -57,7 +57,7 @@ open class ReactAppProvider: UIResponder, UIWindowSceneDelegate {
     }
 
     open func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        forwardURLContextsToReact(URLContexts)
+        forwardURLContextsToReact(URLContexts, in: scene)
     }
 
     public func handleURLContexts(
@@ -65,18 +65,16 @@ open class ReactAppProvider: UIResponder, UIWindowSceneDelegate {
         whenReactInactive: ([AnyHashable: Any]) -> Void
     ) {
         if ReactAppProvider.isReactAppActive() {
-            forwardURLContextsToReact(URLContexts)
+            forwardURLContextsToReact(URLContexts, in: window?.windowScene)
         } else if let context = URLContexts.first {
             whenReactInactive(ReactAppProvider.launchOptions(fromURLContext: context))
         }
     }
 
+    // React Native ignores the RCTLinkingManager.application(...) methods in scene-based apps,
+    // so links and user activities are passed on through the scene methods.
     open func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
-        RCTLinkingManager.application(
-            UIApplication.shared,
-            continue: userActivity,
-            restorationHandler: { _ in }
-        )
+        RCTLinkingManager.scene(scene, continue: userActivity)
     }
 
     public static func launchOptions(from connectionOptions: UIScene.ConnectionOptions) -> [AnyHashable: Any] {
@@ -102,14 +100,13 @@ open class ReactAppProvider: UIResponder, UIWindowSceneDelegate {
         return launchOptions
     }
 
-    private func forwardURLContextsToReact(_ URLContexts: Set<UIOpenURLContext>) {
+    private func forwardURLContextsToReact(_ URLContexts: Set<UIOpenURLContext>, in scene: UIScene?) {
+        guard let scene = scene ?? UIApplication.shared.connectedScenes.first else {
+            return
+        }
+        // RCTLinkingManager.scene(_:openURLContexts:) emits only the first URL, so pass each one on its own.
         URLContexts.forEach { context in
-            var options: [UIApplication.OpenURLOptionsKey: Any] = [
-                .openInPlace: context.options.openInPlace
-            ]
-            options[.sourceApplication] = context.options.sourceApplication
-            options[.annotation] = context.options.annotation
-            RCTLinkingManager.application(UIApplication.shared, open: context.url, options: options)
+            RCTLinkingManager.scene(scene, openURLContexts: [context])
         }
     }
 
