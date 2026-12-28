@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- We fixed an issue on iOS where a deep link or universal link that opened the app while it was already running did not reach the app, so the nanoflow registered with the RegisterDeepLink action did not run and SSO sign-in did not continue. This also affected Make it Native.
+
 ## [v1.0.1] - 2026-12-16
 
 ### Fixed
