@@ -52,7 +52,7 @@ class NativeOtaModule(
   private val otaDir: String = getOtaDir(reactApplicationContext)
 
   init {
-    // Ensure the dir exist
+    // Ensure the dir exists
     File(otaDir).mkdirs()
   }
 
