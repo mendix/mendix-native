@@ -92,7 +92,7 @@ private fun getOrCreateAESKey(alias: String, blockMode: String, encryptionPaddin
  * Following best practices from https://developer.android.com/guide/topics/security/cryptography#encrypt-message to encrypt a value.
  *
  * @param value, the value to encrypt
- * @return Triple of Base64 encoded value, Based64 encoded iv, boolean value reflecting if value was encrypted
+ * @return Triple of Base64 encoded value, Base64 encoded iv, boolean value reflecting if value was encrypted
  */
 fun encryptValue(
   value: String,

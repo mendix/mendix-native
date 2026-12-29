@@ -8,7 +8,7 @@ import LocalAuthentication
     
     public func setItem(key: String, value: String, promise: Promise) {
         guard let dataFromValue = value.data(using: .utf8) else {
-            promise.reject("An error occured while saving value", errorCode: 0)
+            promise.reject("An error occurred while saving value", errorCode: 0)
             return
         }
         
@@ -25,7 +25,7 @@ import LocalAuthentication
         if status == noErr {
             promise.resolve(value)
         } else {
-            promise.reject("An error occured while saving value", errorCode: Int(status))
+            promise.reject("An error occurred while saving value", errorCode: Int(status))
         }
     }
     
@@ -44,14 +44,14 @@ import LocalAuthentication
             promise.resolve(NSNull())
         } else if status == errSecSuccess {
             guard let data = dataRef as? Data, let value = String(data: data, encoding: .utf8) else {
-                promise.reject("An error occured while retrieving value", errorCode: Int(status))
+                promise.reject("An error occurred while retrieving value", errorCode: Int(status))
                 return
             }
             promise.resolve(value)
         } else if status == errSecItemNotFound {
             promise.resolve(NSNull())
         } else {
-            promise.reject("An error occured while retrieving value", errorCode: Int(status))
+            promise.reject("An error occurred while retrieving value", errorCode: Int(status))
         }
     }
     
@@ -75,7 +75,7 @@ import LocalAuthentication
         if status == noErr || status == errSecItemNotFound {
             promise.resolve(key)
         } else {
-            promise.reject("An error occured while removing value", errorCode: Int(status))
+            promise.reject("An error occurred while removing value", errorCode: Int(status))
         }
     }
     

@@ -124,7 +124,7 @@ class NativeFsModule(private val reactContext: ReactApplicationContext) {
     val result = WritableNativeArray()
 
     /*
-     This is for backwards compatibility for a assumption/bug(?) in the client. The client assumes
+     This is for backwards compatibility for an assumption/bug(?) in the client. The client assumes
      it can list any path without verifying its validity and expects to get an empty array back as it chains unconditionally.
     */
     val directory = File(dirPath)
